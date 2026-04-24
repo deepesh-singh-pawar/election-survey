@@ -1,0 +1,10 @@
+# Merged on top of values.yaml for Argo CD: no DB password in Git.
+# 1) Create the secret in the target namespace *before* or *after* the first sync:
+#    kubectl -n election-survey create secret generic election-survey-secrets \
+#      --from-literal=DB_NAME=election_survey --from-literal=DB_USER=survey \
+#      --from-literal=DB_PASSWORD='your-strong-password'
+# 2) If you use a container registry, set image.repository / tag here (and imagePullPolicy IfNotPresent).
+
+auth:
+  createSecret: false
+  existingSecret: election-survey-secrets

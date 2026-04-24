@@ -297,6 +297,7 @@ flowchart LR
 | **`KIND-CLUSTER-AND-TRAFFIC.md`** | Kind nodes, NodePort, Nginx → API → Postgres, traffic diagrams, more interview Q on Kubernetes. |
 | **`k8s/README.md`** | Creating the cluster and **non-Helm** `kubectl` apply (flat YAML) if you prefer. |
 | **`ARCHITECTURE.md`** | App steps, data model, local Vite. |
+| **`ARGO-CD-SETUP-AND-ACCESS.md`** | Install Argo CD, **UI / admin password**, Application for **GitOps**, `values-argo-cd.yaml`. |
 | **`helm/election-survey/values.yaml`** | Source of defaults you override. |
 
 *Keep this file updated when you add new values, hooks, or dependencies to the chart.*

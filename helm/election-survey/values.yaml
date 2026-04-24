@@ -1,6 +1,7 @@
 # Default values; override per environment. Do NOT commit real secrets — use
 #  helm install ... --set auth.password=...  or  -f my-secret-values.yaml
 #  (add my-secret-values.yaml to .gitignore)
+# For Argo CD + GitOps, see values-argo-cd.yaml (existing Secret, no password in Git).
 
 nameOverride: ""
 fullnameOverride: ""

@@ -1,6 +1,6 @@
 # Kind cluster, components, and traffic flow (end-to-end)
 
-This document explains **every major piece** of the local Kind setup: cluster shape, Kubernetes objects, how **http://localhost:30081** reaches the browser, and how a request moves through **Nginx (frontend) → Express (backend) → PostgreSQL (database)**. **Section 10** lists **senior-level interview questions** with short answer outlines (Kind, Services, storage, security, and this repo). For the **Helm** chart, every **values** key, all **commands**, how **Helm 3** works under the hood, and more interview Q, see **`HELM-DETAILS-AND-FLOWS.md`**.
+This document explains **every major piece** of the local Kind setup: cluster shape, Kubernetes objects, how **http://localhost:30081** reaches the browser, and how a request moves through **Nginx (frontend) → Express (backend) → PostgreSQL (database)**. **Section 10** lists **senior-level interview questions** with short answer outlines (Kind, Services, storage, security, and this repo). For the **Helm** chart, every **values** key, all **commands**, how **Helm 3** works under the hood, and more interview Q, see **`HELM-DETAILS-AND-FLOWS.md`**. For **Argo CD** (install, UI, admin password, Git→cluster sync), see **`ARGO-CD-SETUP-AND-ACCESS.md`**.
 
 For install and commands, see **`k8s/README.md`**. For app behaviour (forms, API), see **`ARCHITECTURE.md`**.
 
