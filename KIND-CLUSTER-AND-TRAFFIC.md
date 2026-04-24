@@ -1,8 +1,8 @@
 # Kind cluster, components, and traffic flow (end-to-end)
 
-This document explains **every major piece** of the local Kind setup: cluster shape, Kubernetes objects, how **http://localhost:30081** reaches the browser, and how a request moves through **Nginx (frontend) → Express (backend) → PostgreSQL (database)**.
+This document explains **every major piece** of the local Kind setup: cluster shape, Kubernetes objects, how **http://localhost:30081** reaches the browser, and how a request moves through **Nginx (frontend) → Express (backend) → PostgreSQL (database)**. **Section 10** lists **senior-level interview questions** with short answer outlines (Kind, Services, storage, security, and this repo).
 
-For install and commands, see **`README.md`**. For app behaviour (forms, API), see **`../ARCHITECTURE.md`**.
+For install and commands, see **`k8s/README.md`**. For app behaviour (forms, API), see **`ARCHITECTURE.md`**.
 
 ---
 
@@ -35,9 +35,9 @@ For install and commands, see **`README.md`**. For app behaviour (forms, API), s
 | `30-backend.yaml` | **Service** `backend` (ClusterIP **5000**) + **Deployment** (Express API image `election-survey-backend:local`, `nodeAffinity` to both workers, initContainer waits for Postgres). |
 | `40-frontend.yaml` | **Service** `frontend` (NodePort **30081** → target port 80) + **Deployment** (Nginx+React `election-survey-frontend:local`, `nodeAffinity` to both workers). |
 | `README.md` | How to create the cluster, secrets, and run **`scripts/kind-deploy.ps1`** / **`kind-deploy.sh`**. |
-| `KIND-CLUSTER-AND-TRAFFIC.md` | This document. |
+| *This file* (`KIND-CLUSTER-AND-TRAFFIC.md` at repo root) | Kind + traffic + interview notes (this document). |
 
-Container images are built from **`../backend/Dockerfile`** and **`../frontend/Dockerfile`**, then **`kind load docker-image`** so nodes use `imagePullPolicy: Never` for the app.
+Container images are built from **`backend/Dockerfile`** and **`frontend/Dockerfile`**, then **`kind load docker-image`** so nodes use `imagePullPolicy: Never` for the app.
 
 ---
 
@@ -210,4 +210,71 @@ This matches the “microservice style” split: separate Deployments/StatefulSe
 
 ---
 
-*This file is the single place for **Kind + traffic** depth; `README.md` stays a short how-to, and `../ARCHITECTURE.md` stays the product / application flow.*
+## 10. Interview-style questions (≈ senior / 9+ years context)
+
+These are **discussion-level** prompts you might get in a staff / senior platform or cloud interview, with **short answer outlines**—tailor stories to your real production experience, and point to this repo as a **concrete** example when relevant.
+
+### Cluster and local Kubernetes
+
+1. **Why use Kind (or k3d, minikube) instead of a shared dev cluster?**  
+   *Outline:* fast feedback, no cost, no blast radius, parity with K8s API; trade-offs: not full cloud networking, single-host limits, no real multi-AZ. Kind nodes are **Docker-in-Docker** style; good for CI and local integration tests.
+
+2. **How is a Kind “node” different from a cloud VM node?**  
+   *Outline:* Kind node = container with kubelet + containerd; one host kernel; storage and networking are **simplified**; **hostPath** maps through extraMounts; not production topology.
+
+3. **What would you change if this app moved to EKS / GKE / AKS?**  
+   *Outline:* **Managed** Postgres (RDS, Cloud SQL) or operator; **Ingress** or **LoadBalancer** + TLS; **no hostPath**; **CSI** volumes; **NetworkPolicies**; **PodDisruptionBudgets**; **HPA** for stateless tier; **secrets** from external manager (SSM, Vault). NodePort often not the public entry.
+
+### Services and traffic
+
+4. **Compare NodePort, LoadBalancer, and ClusterIP. When is each appropriate?**  
+   *Outline:* **ClusterIP** = internal only (our `backend`, `postgres` Service). **NodePort** = published on every node in a high port range (our `frontend` in Kind + `extraPortMappings` on the host). **LoadBalancer** = cloud integration for a public VIP. **Ingress** = HTTP(S) routing, TLS, host/path rules on top of a Service.
+
+5. **Why put Nginx in the same image/Pod as the static React build instead of calling the API by a separate URL?**  
+   *Outline:* **Same origin** for the browser → simpler CORS, one cookie domain if you add auth, one DNS name; Nginx **reverse-proxies** `/api` to the internal Service. Trade-off: two apps versioned in one image unless you split.
+
+6. **How does `kube-proxy` relate to a Service?**  
+   *Outline:* programs rules (iptables, IPVS, or eBPF in some flavors) so **Service ClusterIP:port** routes to **ready Endpoints** (Pod IPs). NodePort adds listening on every node. Be ready to name **IPVS vs iptables** as implementation details at senior level.
+
+7. **What is a headless Service and why use it for Postgres?**  
+   *Outline:* `clusterIP: None` → no virtual IP; **DNS** returns **per-pod** records for StatefulSet members (`pod-name.service.namespace...`). Useful for **stable identity** and **peer discovery**; our **short name `postgres:5432`** still resolves to endpoints for a single replica.
+
+### Stateful workloads and data
+
+8. **Deployment vs StatefulSet for a database: what would you pick and why?**  
+   *Outline:* **StatefulSet** for **stable network ID**, **ordered** rollout, **one PVC per pod** with `volumeClaimTemplates` in many designs; **Deployment** for stateless. At scale, many teams use **operators** (e.g. Postgres on Kubernetes) instead of hand-rolled YAML.
+
+9. **What does ReadWriteOnce (RWO) imply for scheduling?**  
+   *Outline:* volume mountable by **one node at a time**; **multi-replica** StatefulSet with RWO only if each pod has its **own** PVC (e.g. sharding) or you use **ReadWriteMany** (NFS, EFS, Ceph). Our design is **one replica** + one PVC + **node affinity** to the node that has the disk.
+
+10. **Is hostPath appropriate in production?**  
+    *Outline:* **Generally no** for application data: tied to a node, weak isolation, backup/migration hard. In cloud: **managed DB** or **CSI**-backed PVs. Kind/local dev is an exception to learn **semantics** of volumes.
+
+### Security and operations
+
+11. **How do Secrets differ from ConfigMaps, and what still isn’t “encryption at rest” by default?**  
+    *Outline:* both are **etcd** objects; **base64** is encoding, not encryption; use **RBAC** to limit who reads Secrets; in cloud, **encrypt etcd**, **KMS**, **Sealed Secrets**, or **External Secrets Operator**.
+
+12. **What attack surface does exposing NodePort 30081 on localhost have?**  
+    *Outline:* **localhost**-bound is lower risk than 0.0.0.0 on a server; in shared machines, still consider process isolation; production would add **authn/z**, **TLS**, **WAF** / **Ingress** controls.
+
+13. **What would you check if `POST /api/surveys` returns 502 from Nginx?**  
+    *Outline:* **backend** Pod logs, `kubectl get endpoints` for **Service backend** (not empty?), **readiness** probes, **DNS** `backend` in namespace, **initContainer** still waiting on Postgres, **CORS** only for wrong browser errors (502 is upstream).
+
+14. **Why an initContainer that waits for `pg_isready`?**  
+    *Outline:* order of readiness: **API** should not crash-loop before **DB** is listening; prefer **readiness** over **liveness** for “not ready yet”; alternatives: **retry in app**, **job ordering**, or **migrations** as a Job.
+
+### This repo, explicitly
+
+15. **Walk the path from a click on Submit to bytes on disk for the survey response.**  
+    *Outline:* use **Section 4.2** of this file; name **Service** objects and **port numbers**; mention **INSERT** and table **`survey_responses`**.
+
+16. **Why are backend and frontend excluded from the control plane node?**  
+    *Outline:* **nodeAffinity** to workers; best practice: **separate** control plane from app workload; **stability** and **resource** isolation; control plane taints (where present) reinforce that.
+
+17. **What breaks if you scale Postgres StatefulSet to 2 without changing storage?**  
+    *Outline:* second pod needs a **new** volume or RWX; with **one** RWO PVC, second replica **can’t** attach; with **our** pre-bound **single** PVC, scheduling fails or duplicate mount attempts.
+
+---
+
+*This file is the single place for **Kind + traffic** depth; `k8s/README.md` stays a short how-to, and `ARCHITECTURE.md` stays the product / application flow.*

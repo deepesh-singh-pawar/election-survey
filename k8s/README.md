@@ -1,6 +1,6 @@
 # Run on Kind (local Kubernetes) with data on your laptop
 
-**Deep dive (cluster layout, every manifest, URL → Nginx → API → Postgres):** see **`KIND-CLUSTER-AND-TRAFFIC.md`**.
+**Deep dive (cluster layout, every manifest, URL → Nginx → API → Postgres, interview Q&A):** see **`../KIND-CLUSTER-AND-TRAFFIC.md`** (repo root).
 
 The cluster has **one control plane** and **two worker** nodes. Application pods are scheduled **only on workers** (`nodeAffinity`), not on the control plane. PostgreSQL’s host volume is on the **first worker** only (`election-survey-worker`); the host path **`.kind-data/postgres/`** (under this repo) is `extraMount`’d to `/data/election-survey-pg` on that worker so data survives pod restarts and (with the same `kind-config`) can survive recreating the cluster.
 

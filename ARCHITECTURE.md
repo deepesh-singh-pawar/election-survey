@@ -165,7 +165,7 @@ To run the API and Postgres on your machine without Kubernetes, use Docker or a 
 
 ## 8. Kubernetes on Kind (production-like local)
 
-The same three tiers run as **Pods** in a local [Kind](https://kind.sigs.k8s.io/) cluster with **one control plane and two workers**. Workloads are pinned to **worker** nodes with `nodeAffinity` (not the control plane). **PostgreSQL** is a **StatefulSet** (stable identity, headless `Service`, one replica with your **hostPath** PVC on `election-survey-worker`). The **API and UI** stay **Deployments**. **`.kind-data/postgres/`** on the laptop is mapped in via `extraMounts`. The UI is usually at **http://localhost:30081** (NodePort). Details: **`k8s/README.md`**. For Kind node layout and packet flow from `localhost:30081` through Services to Postgres, see **`k8s/KIND-CLUSTER-AND-TRAFFIC.md`**.
+The same three tiers run as **Pods** in a local [Kind](https://kind.sigs.k8s.io/) cluster with **one control plane and two workers**. Workloads are pinned to **worker** nodes with `nodeAffinity` (not the control plane). **PostgreSQL** is a **StatefulSet** (stable identity, headless `Service`, one replica with your **hostPath** PVC on `election-survey-worker`). The **API and UI** stay **Deployments**. **`.kind-data/postgres/`** on the laptop is mapped in via `extraMounts`. The UI is usually at **http://localhost:30081** (NodePort). Details: **`k8s/README.md`**. For Kind node layout, packet flow from `localhost:30081` through Services to Postgres, and **interview-style Q&A**, see **`KIND-CLUSTER-AND-TRAFFIC.md`** (repo root).
 
 ---
 
