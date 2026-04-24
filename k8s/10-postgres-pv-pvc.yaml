@@ -1,0 +1,42 @@
+# hostPath is on the first *worker* only (see k8s/kind-config.yaml extraMounts on the first worker node).
+# PV nodeAffinity must match that node name: <clusterName>-worker
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: election-survey-pg
+  labels:
+    app.kubernetes.io/part-of: election-survey
+spec:
+  storageClassName: election-survey-manual
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /data/election-survey-pg
+    type: DirectoryOrCreate
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - election-survey-worker
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: election-survey
+  labels:
+    app.kubernetes.io/part-of: election-survey
+spec:
+  storageClassName: election-survey-manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  volumeName: election-survey-pg

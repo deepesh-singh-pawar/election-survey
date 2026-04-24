@@ -3,3 +3,5 @@ dist/
 .env
 *.log
 .DS_Store
+.kind-data/
+k8s/secrets.env

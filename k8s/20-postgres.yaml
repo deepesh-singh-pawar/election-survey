@@ -1,0 +1,117 @@
+# Headless Service: gives stable DNS (postgres-0.postgres) for a StatefulSet.
+# Backend still connects to host "postgres" — the Service forwards to the StatefulSet members.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: election-survey
+  labels:
+    app: postgres
+    app.kubernetes.io/part-of: election-survey
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - port: 5432
+      targetPort: 5432
+      name: pg
+  selector:
+    app: postgres
+---
+# StatefulSet fits a stateful service: one stable identity, ordered lifecycle, and the PVC
+# (replicas must stay 1 here: ReadWriteOnce volume and single pre-bound PVC).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: election-survey
+  labels:
+    app: postgres
+    app.kubernetes.io/part-of: election-survey
+spec:
+  serviceName: postgres
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      # Must run on the first worker: RWO hostPath is on election-survey-worker.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - election-survey-worker
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: election-survey-secrets
+                  key: DB_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: election-survey-secrets
+                  key: DB_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: election-survey-secrets
+                  key: DB_NAME
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - pg_isready -U $(POSTGRES_USER) -d $(POSTGRES_DB)
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - pg_isready -U $(POSTGRES_USER) -d $(POSTGRES_DB)
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data
+        - name: init
+          configMap:
+            name: postgres-init
+            defaultMode: 420
+  # volumeClaimTemplates omitted: we use the existing manually bound PVC (10-postgres-pv-pvc.yaml)
+  # so data stays on the laptop path. RWO + single replica = no expansion to multiple replicas
+  # without a different storage class / operator (e.g. Zalando, Patroni).

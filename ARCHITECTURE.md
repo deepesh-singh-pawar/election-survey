@@ -6,7 +6,7 @@ This document explains how the app is structured, how traffic moves between part
 
 ## 1. High-level system (three tiers)
 
-The app is split into **three deployable concerns**: browser UI, HTTP API, and database. In Docker they run as **separate containers** (a simple microservice-style layout: one process per service, HTTP between them).
+The app is split into **three deployable concerns**: browser UI, HTTP API, and database. They are usually run as **separate processes or Pods** (UI, API, Postgres) and talk over HTTP and SQL.
 
 ```mermaid
 flowchart TB
@@ -14,7 +14,7 @@ flowchart TB
     B[Web browser]
   end
 
-  subgraph Host["Your machine (Docker Compose)"]
+  subgraph Host["Host (Kind or local dev)"]
     subgraph FE["Frontend tier"]
       N[Nginx + static React app]
     end
@@ -26,7 +26,7 @@ flowchart TB
     end
   end
 
-  B -->|"HTTP :8081"| N
+  B -->|"HTTP (see below)"| N
   N -->|"/api/* proxied"| API
   API -->|"DB credentials from env"| PG
 ```
@@ -37,11 +37,16 @@ flowchart TB
 | **Application** | Express (`backend/`) | REST API, validation on the server, SQL writes |
 | **Data** | PostgreSQL (`db/`) | Persists one row per completed survey |
 
-**Ports (default Docker):**
+**Typical entry URLs:**
 
-- **8081** — Web UI (Nginx). The **only** port most users open in a browser.
-- **5000** — API (optional direct access, e.g. health checks or tools).
-- **5432** — Postgres (optional; used by the API and by local DB tools).
+- **Kind (default deploy):** UI at **http://localhost:30081** (NodePort).  
+- **Local Vite + API:** UI at **http://localhost:5173** with `/api` proxied to the API on **5000**.
+
+**Ports to know:**
+
+- **5000** — API (`GET /api/health`, `POST /api/surveys`).
+- **30081** — Nginx+React on Kind (NodePort).
+- **5432** — Postgres (if exposed or port-forwarded).
 
 ---
 
@@ -49,15 +54,15 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  subgraph frontend["frontend container"]
+  subgraph frontend["UI tier"]
     A[React SPA]
-    B[Nginx]
+    B[Nginx / Vite]
     A --- B
   end
-  subgraph backend["backend container"]
+  subgraph backend["API tier"]
     C[Express]
   end
-  subgraph database["db container"]
+  subgraph database["Postgres"]
     D[(PostgreSQL)]
   end
   B -->|"GET /, /assets/…"| A
@@ -65,9 +70,9 @@ flowchart LR
   C --> D
 ```
 
-- **Nginx** serves the built React files and **forwards** any request whose path starts with `/api` to the backend container. The browser only talks to **one origin** (`http://localhost:8081`); it does not need a separate “API URL” in production Docker.
+- **Nginx (Kind images)** or **Vite (dev):** the browser often uses **one origin** for the SPA and `/api`, so a separate public API base URL is not always needed.
 - **Express** implements `GET /api/health` and `POST /api/surveys`, opens a connection pool to Postgres using `DB_*` environment variables, and creates the `survey_responses` table (and column migrations) on startup.
-- **PostgreSQL** stores responses in the `survey_responses` table. First-time DB init can also run `db/init.sql` from the `docker-entrypoint-initdb.d` hook.
+- **PostgreSQL** stores rows in `survey_responses`. With Kind, the DB is provisioned and initialized per **`k8s/README.md`**. A reference schema also lives in `db/init.sql`.
 
 ---
 
@@ -140,22 +145,30 @@ The backend also uses `CREATE TABLE` / `ALTER TABLE … ADD COLUMN IF NOT EXISTS
 
 ## 6. Configuration (database credentials and CORS)
 
-- **Database credentials** are not hard-coded in application source. They come from:
-  - **Docker Compose:** `DB_NAME`, `DB_USER`, `DB_PASSWORD` in the project `.env` (and `DB_HOST=db` inside the backend container).
-  - **Local run:** a `.env` or environment variables next to the backend, same variable names.
-- **CORS** on the API is configured for the known dev/proxy origins (for example the Vite dev server on **5173** and the Nginx port **8081** in `docker-compose.yml`).
+- **Database credentials** are not hard-coded. They are supplied as environment variables:
+  - **Local API:** a `.env` in the project root (copy from `.env.example`) or the same `DB_*` variables in your shell; set `DB_HOST=localhost` when talking to a local Postgres.
+  - **Kind:** a Kubernetes secret created from `k8s/secrets.env` (see `k8s/12-secrets.env.example` and `scripts/kind-deploy.ps1` / `kind-deploy.sh`). The `DB_*` values must match the Postgres you deploy in-cluster.
+- **CORS** on the API uses `CORS_ORIGIN` (comma-separated) for allowed browser origins, for example the Vite dev port **5173** and, on Kind, **http://localhost:30081** and **http://127.0.0.1:30081** (as set in `k8s/30-backend.yaml`).
 
 ---
 
-## 7. Local development vs Docker (different wiring)
+## 7. Local Vite/Node dev vs Kind
 
 | Mode | UI | API | How `/api` is reached |
 |------|----|----|------------------------|
-| **Docker Compose** | Nginx on **8081** | Container on **5000** | Browser calls `http://localhost:8081/api/...` → Nginx **proxies** to backend. |
-| **Vite dev** (no Docker for UI) | `npm run dev` on **5173** | Node on **5000** | `frontend/vite.config.js` **proxies** `/api` to `VITE_API_BASE` (default `http://localhost:5000`), so the browser still uses same-origin `/api/...` during development. |
+| **Vite + Node (no cluster)** | `npm run dev` in `frontend` on **5173** | `node` / `npm run start` in `backend` on **5000** | `frontend/vite.config.js` **proxies** `/api` to the API. |
+| **Kind** | Nginx+React in a Pod, **NodePort 30081** on the node | **ClusterIP** to the backend Pod | Nginx in the **frontend** Pod **proxies** `/api` to the backend Service. See **`k8s/README.md`**. |
+
+To run the API and Postgres on your machine without Kubernetes, use Docker or a local Postgres only for the database and point `DB_HOST` at it.
+
+---
+
+## 8. Kubernetes on Kind (production-like local)
+
+The same three tiers run as **Pods** in a local [Kind](https://kind.sigs.k8s.io/) cluster with **one control plane and two workers**. Workloads are pinned to **worker** nodes with `nodeAffinity` (not the control plane). **PostgreSQL** is a **StatefulSet** (stable identity, headless `Service`, one replica with your **hostPath** PVC on `election-survey-worker`). The **API and UI** stay **Deployments**. **`.kind-data/postgres/`** on the laptop is mapped in via `extraMounts`. The UI is usually at **http://localhost:30081** (NodePort). Details: **`k8s/README.md`**. For Kind node layout and packet flow from `localhost:30081` through Services to Postgres, see **`k8s/KIND-CLUSTER-AND-TRAFFIC.md`**.
 
 ---
 
 ## Diagram maintenance
 
-- If you add a field, a route, or a new container, update this file and the **Cursor canvas** (`election-survey-architecture.canvas.tsx` in the IDE `canvases` folder) so the diagrams stay in sync for new contributors.
+- If you add a field, a route, or a new deploy target, update this file and the **Cursor canvas** (`election-survey-architecture.canvas.tsx` in the IDE `canvases` folder) so the diagrams stay in sync for new contributors.
