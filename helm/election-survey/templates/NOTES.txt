@@ -1,0 +1,12 @@
+Election survey (Helm release: {{ .Release.Name }})
+
+UI (Kind + extraPortMappings, or kubectl port-forward):
+  http://localhost:{{ .Values.frontend.service.nodePort }}
+
+If NodePort is not reachable on the host (Docker Desktop), run:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/frontend {{ .Values.frontend.service.nodePort }}:{{ .Values.frontend.service.port }}
+
+API (optional, from your machine):
+  kubectl port-forward -n {{ .Release.Namespace }} svc/backend 5000:5000
+
+Database credentials: Secret `{{ include "election-survey.secretName" . }}` in namespace `{{ .Release.Namespace }}`.
