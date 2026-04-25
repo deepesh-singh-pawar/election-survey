@@ -1,0 +1,17 @@
+# Copy to backend.hcl (not committed) and set your bucket + table names.
+# The bucket and DynamoDB lock table are created by terraform/bootstrap/ (one time).
+# From this directory: terraform init -backend-config=backend.hcl
+# If you already have local state to migrate, add: -migrate-state
+#
+# bucket: must match bootstrap output state_bucket_id (globally unique S3 name)
+# dynamodb_table: must match bootstrap output dynamodb_table_name
+# key: path to the .tfstate object inside the bucket (change if you use one bucket for many stacks)
+
+bucket         = "my-org-election-survey-tfstate-REPLACE-UNIQUE"
+key            = "prod/terraform.tfstate"
+region         = "ap-south-1"
+encrypt        = true
+dynamodb_table = "terraform-locks-election-survey"
+
+# Optional: profile / role for backend access (if not using default AWS credentials)
+# profile = "myprofile"

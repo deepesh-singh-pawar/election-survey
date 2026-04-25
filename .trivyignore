@@ -1,0 +1,8 @@
+# Trivy filesystem: skip heavy / generated paths
+**/node_modules/**
+**/.git/**
+**/.terraform/**
+terraform/.terraform/**
+frontend/dist/**
+backend/coverage/**
+**/.kind-data/**

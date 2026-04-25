@@ -1,12 +1,15 @@
-Election survey (Helm release: {{ .Release.Name }})
+Release: {{ .Release.Name }} in namespace {{ .Release.Namespace }}
 
-UI (Kind + extraPortMappings, or kubectl port-forward):
-  http://localhost:{{ .Values.frontend.service.nodePort }}
-
-If NodePort is not reachable on the host (Docker Desktop), run:
-  kubectl port-forward -n {{ .Release.Namespace }} svc/frontend {{ .Values.frontend.service.nodePort }}:{{ .Values.frontend.service.port }}
+{{- if .Values.ingress.enabled }}
+Public HTTP(S): set ingress.host to your domain or use the ALB DNS (kubectl get ing -n {{ .Release.Namespace }}).
+{{- else }}
+Frontend: kubectl port-forward -n {{ .Release.Namespace }} svc/frontend 8080:{{ .Values.frontend.service.port }}
+  Then open http://localhost:8080
+{{- end }}
 
 API (optional, from your machine):
   kubectl port-forward -n {{ .Release.Namespace }} svc/backend 5000:5000
 
-Database credentials: Secret `{{ include "election-survey.secretName" . }}` in namespace `{{ .Release.Namespace }}`.
+Database: Secret `{{ include "election-survey.secretName" . }}` (keys DB_NAME, DB_USER, DB_PASSWORD).
+
+See EKS-AND-TERRAFORM-ARCHITECTURE.md for ALB, LBC, CORS, and RDS.

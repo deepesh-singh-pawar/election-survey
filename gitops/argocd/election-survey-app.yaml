@@ -1,0 +1,30 @@
+# Argo CD Application — install once per cluster, then: Git change → Argo diff → EKS pod rollout.
+# Full setup: docs/CICD-DEVSECOPS-GITOPS-CONFIGURATION.md
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: election-survey
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    # Replace with your real repo URL
+    repoURL: https://github.com/CHANGE_ME/election-survey.git
+    targetRevision: main
+    path: helm/election-survey
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-argo-cd.yaml
+        - values-cd-image.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: election-survey
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,10 +1,8 @@
 # `election-survey` Helm chart
 
-Use **`HELM-DETAILS-AND-FLOWS.md`** in the **repository root** for full documentation: every `values` key, commands, how Helm 3 works, and interview questions. For **Argo CD** (GitOps, UI, password), see **`ARGO-CD-SETUP-AND-ACCESS.md`**. GitOps uses **`values-argo-cd.yaml`** (no DB password in Git; use a pre-created Secret).
+Use **`HELM-DETAILS-AND-FLOWS.md`** in the **repository root** for chart layout and `values` keys. For **Argo CD** (GitOps), see **`ARGO-CD-SETUP-AND-ACCESS.md`**. GitOps uses **`values-argo-cd.yaml`** (no DB password in Git; pre-create the Secret). For **Terraform (VPC, EKS, RDS)**, **Docker Hub** push, and **ALB**, see **`EKS-AND-TERRAFORM-ARCHITECTURE.md`**. From repo root: **`scripts/eks-helm-deploy.ps1`** / **`scripts/eks-helm-deploy.sh`** (user **`devopsbatch23012025`** by default).
 
 ```bash
 helm upgrade --install election-survey . -n election-survey --create-namespace \
-  --set auth.password=your-password
+  -f values.yaml --set auth.password=your-password
 ```
-
-Or from repo root: `scripts/helm-install.ps1` / `scripts/helm-install.sh`.

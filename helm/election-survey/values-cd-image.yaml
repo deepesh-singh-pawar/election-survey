@@ -1,0 +1,9 @@
+# Image tags for GitOps — updated by CI (release-secure) after security checks; do not hand-edit in prod.
+# Argo CD merges this after values.yaml and values-argo-cd.yaml.
+# Initial tags until first successful run on main:
+backend:
+  image:
+    tag: latest
+frontend:
+  image:
+    tag: latest

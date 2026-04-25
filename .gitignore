@@ -3,5 +3,21 @@ dist/
 .env
 *.log
 .DS_Store
-.kind-data/
-k8s/secrets.env
+# Terraform (state is sensitive; keep local or use remote S3 backend)
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
+# Remote backend config (bucket, region, lock table; account-specific)
+terraform/backend.hcl
+
+# Bootstrap stack (keeps its own local state; do not commit)
+terraform/bootstrap/.terraform/
+terraform/bootstrap/*.tfstate
+terraform/bootstrap/*.tfstate.*
+terraform/bootstrap/terraform.tfvars
+
+# Local Helm overrides (may contain DB passwords)
+**/my-secret-values.yaml
+helm/**/values-eks.local.yaml

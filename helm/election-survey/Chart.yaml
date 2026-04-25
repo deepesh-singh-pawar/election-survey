@@ -1,6 +1,6 @@
 apiVersion: v2
 name: election-survey
-description: Election survey app — Nginx+React, Express API, PostgreSQL (Kind-oriented).
+description: Election survey app — Nginx+React, Express API, PostgreSQL on AWS (EKS+RDS+ALB, Docker Hub images).
 type: application
 version: 0.1.0
 appVersion: "1.0.0"

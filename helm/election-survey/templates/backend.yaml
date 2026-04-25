@@ -33,26 +33,24 @@ spec:
       labels:
         app: backend
     spec:
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values:
-                      {{- range .Values.workerNodeNames }}
-                      - {{ . | quote }}
-                      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       initContainers:
         - name: wait-pg
-          image: {{ .Values.postgresql.image | quote }}
-          imagePullPolicy: IfNotPresent
+          image: {{ .Values.waitForDb.image | quote }}
+          imagePullPolicy: {{ .Values.waitForDb.imagePullPolicy }}
           command:
             - sh
             - -c
-            - "until pg_isready -h postgres -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\"; do sleep 2; done"
+            - >-
+              until pg_isready -h "$$DB_HOST" -p "$$DB_PORT" -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"; do sleep 2; done
           env:
+            - name: DB_HOST
+              value: {{ .Values.backend.dbHost | quote }}
+            - name: DB_PORT
+              value: {{ .Values.backend.dbPort | quote }}
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:

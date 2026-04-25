@@ -1,0 +1,24 @@
+# DAST: OWASP ZAP baseline — run against a deployed app URL (ALB / domain) after it is reachable
+name: DAST (OWASP ZAP Baseline)
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "HTTPS or HTTP base URL of the live app (no trailing path required)"
+        required: true
+        type: string
+
+# Optional: add a repository secret DAST_STAGING_URL and a scheduled workflow that calls the same ZAP action.
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZAP Baseline scan
+        uses: zaproxy/action-baseline@v0.10.0
+        with:
+          target: "${{ inputs.target_url }}"
+        continue-on-error: true
+      - name: Note
+        run: echo "Review ZAP report in the job log. Tune false positives with a .zap-rules.tsv if needed (see ZAP docs)."

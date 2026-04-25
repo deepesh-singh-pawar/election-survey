@@ -1,0 +1,5 @@
+# state_bucket_name must be globally unique across all of AWS
+state_bucket_name = "myorg-election-survey-tfstate-abc123"
+# dynamodb_table_name = "terraform-locks-election-survey"
+# aws_region          = "ap-south-1"
+# force_destroy_state_bucket = true  # only for throwaway dev accounts

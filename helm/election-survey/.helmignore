@@ -1,8 +1,5 @@
 # https://helm.sh/docs/chart_template_guide/helm_ignore_file/
+# Avoid ! negation patterns: Helm 4.1+ can treat Chart.yaml as missing (helm/helm#31939)
 .DS_Store
 .git
 *.tgz
-# keep chart README when running helm package
-*.md
-!README.md
-!./README.md

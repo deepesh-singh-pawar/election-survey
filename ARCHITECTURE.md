@@ -1,12 +1,12 @@
 # Election Survey — architecture and flows
 
-This document explains how the app is structured, how traffic moves between parts, and what happens at each **user step** so you can onboard quickly.
+This document explains how the app is structured, how traffic moves between parts, and what happens at each **user step** so you can onboard quickly. **Deployment** on this branch is **AWS (EKS + RDS + ALB)** with container images on **Docker Hub** (`devopsbatch23012025/...`); see **`EKS-AND-TERRAFORM-ARCHITECTURE.md`** and **`HELM-DETAILS-AND-FLOWS.md`**.
 
 ---
 
 ## 1. High-level system (three tiers)
 
-The app is split into **three deployable concerns**: browser UI, HTTP API, and database. They are usually run as **separate processes or Pods** (UI, API, Postgres) and talk over HTTP and SQL.
+The app is split into **three deployable concerns**: browser UI, HTTP API, and database. On EKS they run as **Pods**; the database is **Amazon RDS (PostgreSQL)**.
 
 ```mermaid
 flowchart TB
@@ -14,7 +14,7 @@ flowchart TB
     B[Web browser]
   end
 
-  subgraph Host["Host (Kind or local dev)"]
+  subgraph AWS["AWS (EKS + ALB + RDS)"]
     subgraph FE["Frontend tier"]
       N[Nginx + static React app]
     end
@@ -22,11 +22,11 @@ flowchart TB
       API[Node.js / Express API]
     end
     subgraph Data["Data tier"]
-      PG[(PostgreSQL)]
+      PG[(RDS PostgreSQL)]
     end
   end
 
-  B -->|"HTTP (see below)"| N
+  B -->|"HTTP(s)"| N
   N -->|"/api/* proxied"| API
   API -->|"DB credentials from env"| PG
 ```
@@ -35,50 +35,23 @@ flowchart TB
 |------|--------------|------|
 | **Presentation** | React (Vite build) + Nginx | Screens, validation in the browser, calls `/api/...` |
 | **Application** | Express (`backend/`) | REST API, validation on the server, SQL writes |
-| **Data** | PostgreSQL (`db/`) | Persists one row per completed survey |
+| **Data** | PostgreSQL (RDS) | Persists one row per completed survey |
 
-**Typical entry URLs:**
+**Typical entry (production-like):** public **ALB** DNS or your **CNAME** → **Ingress** → Nginx. For **local dev** without the cluster, you can run **Vite** on **5173** and the API on **5000** with `vite.config.js` proxying `/api` (see below).
 
-- **Kind (default deploy):** UI at **http://localhost:30081** (NodePort).  
-- **Local Vite + API:** UI at **http://localhost:5173** with `/api` proxied to the API on **5000**.
-
-**Ports to know:**
-
-- **5000** — API (`GET /api/health`, `POST /api/surveys`).
-- **30081** — Nginx+React on Kind (NodePort).
-- **5432** — Postgres (if exposed or port-forwarded).
+**Ports to know:** **5000** (API), **80** (Nginx in Pod), **5432** (Postgres; private in VPC).
 
 ---
 
 ## 2. What each service does
 
-```mermaid
-flowchart LR
-  subgraph frontend["UI tier"]
-    A[React SPA]
-    B[Nginx / Vite]
-    A --- B
-  end
-  subgraph backend["API tier"]
-    C[Express]
-  end
-  subgraph database["Postgres"]
-    D[(PostgreSQL)]
-  end
-  B -->|"GET /, /assets/…"| A
-  B -->|"proxy /api → :5000"| C
-  C --> D
-```
-
-- **Nginx (Kind images)** or **Vite (dev):** the browser often uses **one origin** for the SPA and `/api`, so a separate public API base URL is not always needed.
-- **Express** implements `GET /api/health` and `POST /api/surveys`, opens a connection pool to Postgres using `DB_*` environment variables, and creates the `survey_responses` table (and column migrations) on startup.
-- **PostgreSQL** stores rows in `survey_responses`. With Kind, the DB is provisioned and initialized per **`k8s/README.md`**. A reference schema also lives in `db/init.sql`.
+- **Nginx (in cluster)** or **Vite (dev):** the browser often uses **one origin** for the SPA and `/api`, so a separate public API base URL is not always needed.
+- **Express** implements `GET /api/health` and `POST /api/surveys`, uses `DB_*` for RDS, and creates/updates the `survey_responses` table on startup.
+- **PostgreSQL (RDS)** stores `survey_responses`. A **reference** schema is in `db/init.sql` (the API also ensures the table exists).
 
 ---
 
 ## 3. End-to-end request flow (submit a survey)
-
-When the user finishes the form and clicks **Submit**, the following happens:
 
 ```mermaid
 sequenceDiagram
@@ -97,78 +70,47 @@ sequenceDiagram
   U->>U: Show Thank you screen
 ```
 
-**Failure paths (short):** invalid body → **400** with a message; DB error → **500**. The React app shows the error string when the response is not OK.
-
 ---
 
-## 4. User journey (what each **step** does in the app)
+## 4. User journey (wizard)
 
-The UI is intentionally a **2-step** wizard plus a **thank-you** state.
+The UI is a **2-step** wizard plus a **thank-you** state. (Step text and fields are unchanged in code.)
 
-```mermaid
-stateDiagram-v2
-  direction LR
-  Step1: Step 1 – Your details
-  Step2: Step 2 – 2019 election question
-  Done: Thank you
-
-  [*] --> Step1
-  Step1 --> Step2: Continue (valid fields)
-  Step2 --> Step1: Back
-  Step2 --> Done: Submit (POST success)
-  Done --> [*]
-```
-
-| Step / state | What the user sees | What the system does |
-|--------------|--------------------|------------------------|
-| **Step 1** | Form: name, age, email, state, city, country | All fields are **required** in the UI. **Continue** is disabled until the form is valid (age must be a sensible integer). No server call yet. |
-| **Step 2** | Question: who will win the 2019 election? (BJP / Congress / Other) + **Back** and **Submit** | **Back** only changes UI state to Step 1. **Submit** sends `POST /api/surveys` with all collected fields. |
-| **Thank you** | Message that the response was recorded | Shown only after a **201** from the API. (The API may still return an `id` in JSON; the UI no longer shows a reference id.) |
+| Step / state | What the system does |
+|--------------|------------------------|
+| **Step 1** | Collects name, age, email, state, city, country (all required in UI). |
+| **Step 2** | Vote (BJP / Congress / Other); **Submit** sends `POST /api/surveys` with all fields. |
+| **Thank you** | Shown after **201** from the API. |
 
 ---
 
 ## 5. Data written to the database
 
-Each successful submit creates **one row** in `survey_responses`:
-
-| Column | Source |
-|--------|--------|
-| `name`, `age`, `email` | User input (step 1) |
-| `state`, `city`, `country` | User input (step 1) |
-| `vote` | Selected option (step 2): `BJP`, `Congress`, or `Other` |
-| `id` | Auto-generated by Postgres |
-| `created_at` | Set by the database (default) |
-
-The backend also uses `CREATE TABLE` / `ALTER TABLE … ADD COLUMN IF NOT EXISTS` so **older** databases are upgraded when the API starts, without you running manual migrations for small schema additions.
+Each successful submit creates **one row** in `survey_responses` (see `db/init.sql` for column list). The backend may run `CREATE TABLE` / `ALTER TABLE … ADD COLUMN IF NOT EXISTS` on start for small schema evolution.
 
 ---
 
 ## 6. Configuration (database credentials and CORS)
 
-- **Database credentials** are not hard-coded. They are supplied as environment variables:
-  - **Local API:** a `.env` in the project root (copy from `.env.example`) or the same `DB_*` variables in your shell; set `DB_HOST=localhost` when talking to a local Postgres.
-  - **Kind:** a Kubernetes secret created from `k8s/secrets.env` (see `k8s/12-secrets.env.example` and `scripts/kind-deploy.ps1` / `kind-deploy.sh`). The `DB_*` values must match the Postgres you deploy in-cluster.
-- **CORS** on the API uses `CORS_ORIGIN` (comma-separated) for allowed browser origins, for example the Vite dev port **5173** and, on Kind, **http://localhost:30081** and **http://127.0.0.1:30081** (as set in `k8s/30-backend.yaml`).
+- **Local API (no K8s):** `backend/.env` from [`.env.example`](.env.example) (run `npm start` with cwd `backend/` so **dotenv** loads it), or set `DB_HOST=localhost` for a local Postgres. See [`docs/STEP-BY-STEP-STACK-RUNBOOK.md`](docs/STEP-BY-STEP-STACK-RUNBOOK.md).
+- **EKS / Helm:** credentials come from a **Kubernetes Secret** (created by the chart with `auth.password` or pre-created with `values-argo-cd.yaml`). Values must match **RDS** (from Terraform). **`backend.corsOrigins`** in `values.yaml` must include the **public** browser origin (ALB `http://` or your domain with `https://`).
 
 ---
 
-## 7. Local Vite/Node dev vs Kind
+## 7. Local Vite + API (optional dev)
 
 | Mode | UI | API | How `/api` is reached |
 |------|----|----|------------------------|
-| **Vite + Node (no cluster)** | `npm run dev` in `frontend` on **5173** | `node` / `npm run start` in `backend` on **5000** | `frontend/vite.config.js` **proxies** `/api` to the API. |
-| **Kind** | Nginx+React in a Pod, **NodePort 30081** on the node | **ClusterIP** to the backend Pod | Nginx in the **frontend** Pod **proxies** `/api` to the backend Service. See **`k8s/README.md`**. |
-
-To run the API and Postgres on your machine without Kubernetes, use Docker or a local Postgres only for the database and point `DB_HOST` at it.
+| **Vite + Node** | `npm run dev` in `frontend` on **5173** | `npm run start` in `backend` on **5000** | `frontend/vite.config.js` **proxies** `/api` to the API. |
 
 ---
 
-## 8. Kubernetes on Kind (production-like local)
+## 8. Kubernetes on EKS (this repo)
 
-The same three tiers run as **Pods** in a local [Kind](https://kind.sigs.k8s.io/) cluster with **one control plane and two workers**. Workloads are pinned to **worker** nodes with `nodeAffinity` (not the control plane). **PostgreSQL** is a **StatefulSet** (stable identity, headless `Service`, one replica with your **hostPath** PVC on `election-survey-worker`). The **API and UI** stay **Deployments**. **`.kind-data/postgres/`** on the laptop is mapped in via `extraMounts`. The UI is usually at **http://localhost:30081** (NodePort). Details: **`k8s/README.md`**. For Kind node layout, packet flow from `localhost:30081` through Services to Postgres, and **interview-style Q&A**, see **`KIND-CLUSTER-AND-TRAFFIC.md`**. For **Helm** (install commands, chart files, how Helm runs, interview Q), see **`HELM-DETAILS-AND-FLOWS.md`**. For **Argo CD** (UI, admin password, Git deploy), see **`ARGO-CD-SETUP-AND-ACCESS.md`** (repo root).
+The same three tiers run on **EKS**: **Ingress (ALB)** → **Service `frontend`** (ClusterIP) → Nginx+React; **Service `backend`** (ClusterIP) → Express; **RDS** is **outside** the cluster (private subnets). **Helm** chart: `helm/election-survey/`. **Terraform** provisions VPC, EKS, and RDS. Images are stored on **Docker Hub**. **Argo CD** (optional): **`ARGO-CD-SETUP-AND-ACCESS.md`**.
 
 ---
 
 ## Diagram maintenance
 
-- If you add a field, a route, or a new deploy target, update this file and the **Cursor canvas** (`election-survey-architecture.canvas.tsx` in the IDE `canvases` folder) so the diagrams stay in sync for new contributors.
+If you add routes or change deploy shape, update this file so docs stay accurate.

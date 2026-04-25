@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (kept out of VCS) or use -var flags.
+# aws_region     = "us-east-1"
+# project_name   = "election-survey"
+# cluster_version = "1.30"
+# node_min_size   = 1
+# node_max_size   = 4
+# node_desired_size = 2
+# rds_instance_class = "db.t3.micro"

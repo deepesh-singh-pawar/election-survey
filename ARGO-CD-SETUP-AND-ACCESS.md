@@ -1,6 +1,6 @@
 # Argo CD — setup, access, password, and how it fits this project
 
-This document explains **what Argo CD is**, how it is **installed** in this repo, how to **open the UI** and get the **admin password**, how the **Application** deploys the **Helm chart**, and how that connects to **Kind**, **Helm**, and **Git**. For raw Helm without Argo, see **`HELM-DETAILS-AND-FLOWS.md`**. For cluster traffic (Nginx → API → DB), see **`KIND-CLUSTER-AND-TRAFFIC.md`**.
+This document explains **what Argo CD is**, how it is **installed** in this repo, how to **open the UI** and get the **admin password**, how the **Application** deploys the **Helm chart**, and how that ties to **EKS**, **Helm**, and **Git**. For **CI/CD, GitHub Actions, secrets, and the full GitOps** setup, read **`docs/CICD-DEVSECOPS-GITOPS-CONFIGURATION.md`**. For the chart and `values`, see **`HELM-DETAILS-AND-FLOWS.md`**. For **AWS (ALB, RDS, Docker Hub)**, see **`EKS-AND-TERRAFORM-ARCHITECTURE.md`**.
 
 ---
 
@@ -14,7 +14,7 @@ This document explains **what Argo CD is**, how it is **installed** in this repo
 
 **Helm in Argo CD:** you point an **Application** at a path that contains a `Chart.yaml` (our **`helm/election-survey/`**). Argo runs **Helm template** in the **Argo** controller (or equivalent) and applies the result—**values** are merged from `valueFiles` in the Application spec.
 
-**You still need a Git remote** for a real GitOps loop: Argo **does not** pull from a folder on your laptop unless you use a **sidecar** or in-cluster **Gitea** / **Git** server. The provided **`argocd/application-election-survey.yaml`** uses a placeholder `repoURL` you must set to your **GitHub / GitLab** URL (or make the repo public and use HTTPS).
+**You still need a Git remote** for a real GitOps loop: Argo **does not** pull from a folder on your laptop unless you use a **sidecar** or in-cluster **Gitea** / **Git** server. The provided **`gitops/argocd/election-survey-app.yaml`** uses a placeholder `repoURL` you must set to your **GitHub** URL (or make the repo public and use HTTPS). It also references **`values-cd-image.yaml`** (image tags updated by **CI** on `main` after security checks).
 
 ```mermaid
 flowchart LR
@@ -29,33 +29,34 @@ flowchart LR
 
 | Path | Purpose |
 |------|--------|
-| `argocd/application-election-survey.yaml` | **Argo CD Application** CR: source = this repo’s helm chart, `valueFiles` = `values.yaml` + **`values-argo-cd.yaml`**, destination namespace `election-survey`. |
+| `gitops/argocd/election-survey-app.yaml` | **Argo CD Application** CR: `valueFiles` = `values.yaml` + **`values-argo-cd.yaml`** + **`values-cd-image.yaml`**, namespace `election-survey`. |
 | `helm/election-survey/values-argo-cd.yaml` | **GitOps-friendly** overrides: no password in chart—**`auth.createSecret: false`** and **`auth.existingSecret: election-survey-secrets`**. You create that Secret in the cluster yourself (or use Sealed Secrets, External Secrets, etc., later). |
-| `scripts/install-argocd-kind.ps1` | **Installs** upstream Argo CD (pinned version) into namespace `argocd` and **prints the initial admin password** (if the secret exists). |
-| `scripts/install-argocd-kind.sh` | Same for Bash (Linux / macOS / WSL / Git Bash). |
+| `helm/election-survey/values-cd-image.yaml` | **Image tags** (from **CD** pipeline); merged last in Argo. |
+| `scripts/install-argocd.ps1` | **Installs** upstream Argo CD (pinned version) into namespace `argocd` and **prints the initial admin password** (if the secret exists). |
+| `scripts/install-argocd.sh` | Same for Bash (Linux / macOS / WSL / Git Bash). |
 | `ARGO-CD-SETUP-AND-ACCESS.md` | This file. |
 
 **Not** in Git: your **Argo `repoURL`**, your **DB password** (goes into a **Kubernetes Secret**, not `values-argo-cd.yaml`).
 
 ---
 
-## 3. Install Argo CD on your cluster (e.g. Kind)
+## 3. Install Argo CD on your cluster (e.g. EKS)
 
-**Prereqs:** `kubectl` context points to the right cluster. **Kind** has enough **CPU/RAM** in Docker (Argo is several pods; 4GB+ for Docker is a reasonable starting point).
+**Prereqs:** `kubectl` context points to the right cluster. On **EKS**, ensure nodes have enough headroom (Argo runs several controller pods in `argocd`).
 
 From the **repository root**:
 
 **PowerShell**
 
 ```powershell
-.\scripts\install-argocd-kind.ps1
+.\scripts\install-argocd.ps1
 ```
 
 **Bash**
 
 ```bash
-chmod +x scripts/install-argocd-kind.sh
-./scripts/install-argocd-kind.sh
+chmod +x scripts/install-argocd.sh
+./scripts/install-argocd.sh
 ```
 
 The script:
@@ -128,7 +129,7 @@ argocd login localhost:8080 --username admin --insecure
 
 **Optional: NodePort / Ingress** (not in this repo by default)
 
-- You can change `argocd-server` to **NodePort** or add an **Ingress** and document your own host/dns. For **Kind**, you can add `extraPortMappings` in `k8s/kind-config.yaml` and patch the Service; that is an advanced, environment-specific change.
+- You can change `argocd-server` to **NodePort**, **LoadBalancer**, or an **Ingress** (e.g. private ALB) for team access. That is environment-specific and not in this repo by default.
 
 ---
 
@@ -145,13 +146,13 @@ argocd repo add https://github.com/<org>/election-survey.git \
 
 **UI:** **Settings → Repositories → Connect repo**
 
-For a **public** repository, you can skip this and only fix **`spec.source.repoURL`** in `argocd/application-election-survey.yaml` to the real **HTTPS** URL, then `kubectl apply -f argocd/application-election-survey.yaml`.
+For a **public** repository, you can skip this and only fix **`spec.source.repoURL`** in `gitops/argocd/election-survey-app.yaml` to the real **HTTPS** URL, then `kubectl apply -f gitops/argocd/election-survey-app.yaml`.
 
 ---
 
 ## 7. Create the **application** (deploy this project’s Helm chart)
 
-1. **Edit** `argocd/application-election-survey.yaml` and set:
+1. **Edit** `gitops/argocd/election-survey-app.yaml` and set:
 
    ```yaml
    spec:
@@ -176,17 +177,14 @@ For a **public** repository, you can skip this and only fix **`spec.source.repoU
 4. **Apply** the Application (Argo must be running):
 
    ```bash
-   kubectl apply -f argocd/application-election-survey.yaml
+   kubectl apply -f gitops/argocd/election-survey-app.yaml
    ```
 
 5. In the **Argo CD UI** (or `argocd app sync election-survey`), run **Sync** if auto-sync is off. With **`syncPolicy.automated`** in the file, Argo will try to **sync** on its own when Git changes.
 
-**Images:** the chart still defaults to **`imagePullPolicy: Never`** and tags like **`local`** (for `kind load`). If Argo runs on a **clean** node without those images, **Pods will fail** until you either:
+**Images and DB host:** the committed **`values.yaml`** already uses Docker Hub **`devopsbatch23012025/election-survey-*`**. You must still set **`backend.dbHost`** (RDS) and **`backend.corsOrigins`** (and optional **`ingress.host`**) in an extra value file or Argo parameters if they differ. Ensure images are **pushed** to those Hub repos. **`imagePullPolicy: IfNotPresent`**.
 
-- run **`kind load docker-image ...`** (local dev), or  
-- **push** images to a **registry** and set **`backend.image` / `frontend.image`** in a **separate** values file referenced by the Application (or override in the UI), and set **`pullPolicy: IfNotPresent`**.
-
-For **production GitOps**, use a **CI pipeline** (GitHub Actions, etc.) that **builds, pushes**, and then **bumps** the image tag in Git; Argo syncs the new tag.
+For **GitOps**, CI typically **builds, pushes to Docker Hub**, and **bumps** the image tag in Git; Argo syncs. Keep DB credentials out of Git.
 
 ---
 
@@ -195,9 +193,9 @@ For **production GitOps**, use a **CI pipeline** (GitHub Actions, etc.) that **b
 1. The **Argo CD Application** controller sees the **Application** object in namespace **`argocd`**.
 2. It **clones** `spec.source.repoURL` at `targetRevision` (e.g. **HEAD**).
 3. It treats **`path: helm/election-survey`** as a **Helm chart** (because **`Chart.yaml`** exists).
-4. It merges **Helm values** in order: **`values.yaml`** then **`values-argo-cd.yaml`** (per `valueFiles` in the Application spec).
+4. It merges **Helm values** in order: **`values.yaml`**, **`values-argo-cd.yaml`**, **`values-cd-image.yaml`** (per `valueFiles` in the Application spec).
 5. It runs **Helm template** (roughly the same as `helm template` on your machine) and **applies** the resulting YAML to the **destination** cluster (`https://kubernetes.default.svc` = same cluster) and **namespace** `election-survey`.
-6. The **workloads** (StatefulSet, Deployments, Services, etc.) are the same as in **`HELM-DETAILS-AND-FLOWS.md`**; only the **delivery** mechanism (Git + Argo) is different from running **`helm upgrade` by hand**.
+6. The **workloads** (Deployments, Services, Ingress, etc.) are the same as in **`HELM-DETAILS-AND-FLOWS.md`**; only the **delivery** mechanism (Git + Argo) is different from running **`helm upgrade` by hand**.
 
 ```mermaid
 sequenceDiagram
@@ -208,7 +206,7 @@ sequenceDiagram
   G->>A: fetch chart + values
   A->>H: render chart + valueFiles
   H->>K: apply manifests
-  K->>K: run Pods (frontend, backend, postgres)
+  K->>K: run Pods (frontend, backend) + external RDS
 ```
 
 ---
@@ -220,7 +218,7 @@ sequenceDiagram
 | `metadata.namespace: argocd` | The **Application** resource itself lives in **`argocd`**. |
 | `spec.destination.namespace: election-survey` | **Workloads** are created in **`election-survey`**. |
 | `spec.source.path` | Path **inside the repo** to the chart. |
-| `spec.source.helm.valueFiles` | `values.yaml` + **`values-argo-cd.yaml`**. |
+| `spec.source.helm.valueFiles` | `values.yaml` + **`values-argo-cd.yaml`** + **`values-cd-image.yaml`**. |
 | `syncPolicy.automated` | **Auto sync** + **prune** + **selfHeal** (tune in production as needed). |
 | `CreateNamespace: true` | Argo will create **`election-survey`** if missing. |
 | `finalizer` | Helps **cascade** cleanup when you delete the Application (configurable). |
@@ -233,8 +231,8 @@ sequenceDiagram
 |--------|----------------|
 | **Argo UI** will not load | `kubectl -n argocd get pods`; **port-forward** is running; use **https** and the right local port. |
 | **Repository** is “Failed” in Argo | **Private** repo without **credentials**; add repo in Argo; **repoURL** typo. |
-| **Sync** fails on Helm | Run **`helm template . -f values.yaml -f values-argo-cd.yaml`** inside `helm/election-survey` to reproduce. With **`auth.existingSecret`**, you do **not** need `auth.password` in Helm; the Secret must exist in the target namespace. |
-| **ImagePullBackOff** for app images | **No** `local` image on node—**load** with Kind or use a **registry** in values. |
+| **Sync** fails on Helm | Run **`helm template . -f values.yaml -f values-argo-cd.yaml -f values-cd-image.yaml`** inside `helm/election-survey` to reproduce. With **`auth.existingSecret`**, you do **not** need `auth.password` in Helm; the Secret must exist in the target namespace. |
+| **ImagePullBackOff** for app images | Missing image on **Docker Hub**, typo in `user/repo`, or **private** repo without `imagePullSecrets`. |
 | **OutOfSync** after manual `kubectl` edit | **SelfHeal** will revert to Git; change Git or disable selfHeal. |
 
 ---
@@ -269,7 +267,7 @@ sequenceDiagram
 | File | Content |
 |------|--------|
 | `HELM-DETAILS-AND-FLOWS.md` | All Helm `values`, commands, Helm 3 behavior. |
-| `KIND-CLUSTER-AND-TRAFFIC.md` | Node layout, `localhost:30081`, traffic to DB. |
+| `EKS-AND-TERRAFORM-ARCHITECTURE.md` | Terraform, Docker Hub, RDS, ALB, LBC. |
 | `helm/election-survey/values-argo-cd.yaml` | **No password**; references existing **Secret** name. |
 
-*Update `install-argocd-kind` scripts and `v2.12.3` pin when you standardize on a new Argo CD version.*
+*Update `install-argocd` scripts and the `v2.12.3` pin when you standardize on a new Argo CD version.*

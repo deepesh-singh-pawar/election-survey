@@ -1,78 +1,30 @@
-# Default values; override per environment. Do NOT commit real secrets — use
-#  helm install ... --set auth.password=...  or  -f my-secret-values.yaml
-#  (add my-secret-values.yaml to .gitignore)
-# For Argo CD + GitOps, see values-argo-cd.yaml (existing Secret, no password in Git).
+# Cloud stack (EKS + RDS + ALB). Container images: Docker Hub user devopsbatch23012025 (see scripts/eks-helm-deploy.*).
+# Set auth.password via --set or a private values file (not in Git).
+# For Argo CD, see values-argo-cd.yaml (existing Secret, no password in Git).
+# Infra: EKS-AND-TERRAFORM-ARCHITECTURE.md  |  Deploy: scripts/eks-helm-deploy.*
 
 nameOverride: ""
 fullnameOverride: ""
 
-# If true, Helm will render a Secret (unless auth.existingSecret is set).
-# Set auth.password (via --set) or use existingSecret.
 auth:
   createSecret: true
-  # If set, chart does NOT create a Secret; you must create it with keys DB_NAME, DB_USER, DB_PASSWORD
   existingSecret: ""
   secretName: election-survey-secrets
   database: election_survey
   username: survey
   password: ""
 
-# Local Kind: hostPath PV on a named worker. Disable for cloud with dynamic storage.
-persistence:
-  enabled: true
-  storageClass: election-survey-manual
-  # Cluster-scoped PV and PVC name (change if you install a second copy)
-  pvName: election-survey-pg
-  pvcName: postgres-data
-  size: 5Gi
-  reclaimPolicy: Retain
-  hostPath: /data/election-survey-pg
-  # First Kind worker (must match k8s/kind-config.yaml data mount on that node)
-  pvNodeName: election-survey-worker
-
-postgresql:
-  image: postgres:16-alpine
-  imagePullPolicy: IfNotPresent
-  resources:
-    requests:
-      memory: 128Mi
-      cpu: 100m
-    limits:
-      memory: 512Mi
-      cpu: 500m
-  # init SQL: table schema (overridable)
-  initScript: |
-    CREATE TABLE IF NOT EXISTS survey_responses (
-      id SERIAL PRIMARY KEY,
-      name VARCHAR(255) NOT NULL,
-      age INTEGER NOT NULL,
-      email VARCHAR(255) NOT NULL,
-      state VARCHAR(255) NOT NULL,
-      city VARCHAR(255) NOT NULL,
-      country VARCHAR(255) NOT NULL,
-      vote VARCHAR(50) NOT NULL
-        CHECK (vote IN ('BJP', 'Congress', 'Other')),
-      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    );
-
-# State pods must land on these nodes (not control plane). For Kind: both workers.
-workerNodeNames:
-  - election-survey-worker
-  - election-survey-worker2
-
-# Postgres uses only the first of these in practice (must match hostPath + PV)
-postgresNodeName: election-survey-worker
-
 backend:
-  image:
-    repository: election-survey-backend
-    tag: local
-    pullPolicy: Never
-  # Service name for DB (in-cluster DNS)
-  dbHost: postgres
+  # Amazon RDS / external Postgres (from terraform output rds_address)
+  dbHost: "REPLACE_RDS_ADDRESS"
   dbPort: 5432
-  # CORS: include NodePort you expose (e.g. 30081) and Vite 5173 for local dev
-  corsOrigins: "http://localhost:30081,http://127.0.0.1:30081,http://localhost,http://127.0.0.1:5173"
+  # Comma-separated origins: include your public URL (ALB or domain with https)
+  corsOrigins: "https://REPLACE_YOUR_HOST,http://localhost,http://127.0.0.1,http://localhost:5173"
+  image:
+    # Docker Hub: user/repo (no registry host = docker.io)
+    repository: devopsbatch23012025/election-survey-backend
+    tag: latest
+    pullPolicy: IfNotPresent
   service:
     type: ClusterIP
     port: 5000
@@ -84,16 +36,28 @@ backend:
       memory: 256Mi
       cpu: 500m
 
+waitForDb:
+  image: postgres:16-alpine
+  imagePullPolicy: IfNotPresent
+
+# If your Docker Hub repos are private, create a docker-registry secret and list it here.
+imagePullSecrets: []
+
+ingress:
+  enabled: true
+  className: alb
+  host: ""
+  annotations: {}
+  tls: false
+
 frontend:
   image:
-    repository: election-survey-frontend
-    tag: local
-    pullPolicy: Never
+    repository: devopsbatch23012025/election-survey-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
   service:
-    type: NodePort
+    type: ClusterIP
     port: 80
-    # Must align with k8s/kind-config.yaml extraPortMappings and backend.corsOrigins
-    nodePort: 30081
   resources:
     requests:
       memory: 32Mi
